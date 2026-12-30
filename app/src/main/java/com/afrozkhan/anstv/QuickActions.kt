@@ -11,9 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
@@ -22,12 +21,11 @@ import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import java.io.File
 import java.util.Locale
 
 /**
- * TV system helpers: Wi-Fi toggle/panel, live RAM + Wi-Fi Mbps stats,
+ * TV system helpers: Wi-Fi settings launcher, live RAM + Storage + Online/Offline stats,
  * dark-glass D-pad menus, and local media file scanner (fallback when TV lacks DocumentsUI).
  */
 object QuickActions {
@@ -40,7 +38,17 @@ object QuickActions {
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
-    @Suppress("DEPRECATION")
+    fun isOnline(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }
+
     fun readSystemStats(context: Context): String {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val ramPart = if (am != null) {
@@ -48,46 +56,35 @@ object QuickActions {
             am.getMemoryInfo(mi)
             val freeMb = mi.availMem / (1024L * 1024L)
             if (freeMb >= 1024L) {
-                String.format(Locale.US, "%.1f GB FREE", freeMb / 1024.0)
+                String.format(Locale.US, "RAM %.1f GB", freeMb / 1024.0)
             } else {
-                "$freeMb MB FREE"
+                "RAM $freeMb MB"
             }
         } else {
             "RAM --"
         }
 
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val linkMbps = runCatching { wm?.connectionInfo?.linkSpeed ?: -1 }.getOrDefault(-1)
-        val wifiPart = if (isWifiConnected(context) && linkMbps > 0) {
-            "$linkMbps Mbps"
-        } else if (isWifiConnected(context)) {
-            "Wi-Fi ON"
-        } else {
-            "OFFLINE"
-        }
+        val storagePart = runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val availBytes = stat.availableBytes
+            val availMb = availBytes / (1024L * 1024L)
+            if (availMb >= 1024L) {
+                String.format(Locale.US, "STR %.1f GB", availMb / 1024.0)
+            } else {
+                "STR $availMb MB"
+            }
+        }.getOrDefault("STR --")
 
-        return "$ramPart  ·  $wifiPart"
+        val netPart = if (isOnline(context)) "ONLINE" else "OFFLINE"
+
+        return "$ramPart  ·  $storagePart  ·  $netPart"
     }
 
-    @Suppress("DEPRECATION")
-    fun toggleOrOpenWifi(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            if (wm != null) {
-                val next = !wm.isWifiEnabled
-                if (runCatching { wm.setWifiEnabled(next) }.getOrDefault(false)) {
-                    Toast.makeText(
-                        context,
-                        if (next) "Wi-Fi Turning ON" else "Wi-Fi Turning OFF",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    return
-                }
-            }
-        }
+    fun openWifiSettings(context: Context) {
         val candidates = listOf(
-            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
             Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY),
             Intent(Settings.ACTION_SETTINGS)
         )
         for (intent in candidates) {
@@ -195,7 +192,7 @@ object QuickActions {
                 isFocusableInTouchMode = true
                 isClickable = true
                 layoutParams = LinearLayout.LayoutParams(
-                    dp(370),
+                    dp(390),
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8) }
 
@@ -222,11 +219,11 @@ object QuickActions {
             listCol.addView(btn)
         }
 
-        if (items.size > 7) {
+        if (items.size > 8) {
             val scroll = ScrollView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dp(360)
+                    dp(380)
                 )
                 addView(listCol)
             }

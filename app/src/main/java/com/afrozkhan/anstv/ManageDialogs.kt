@@ -60,8 +60,7 @@ object ManageDialogs {
         })
 
         val topInput = labeledInput(context, root, "Top-Left Wordmark", prefs.brandTopLeft, dp(10))
-        val centerInput = labeledInput(context, root, "Aurora Center Glow Name", prefs.brandCenterAurora, dp(10))
-        val greetingInput = labeledInput(context, root, "Boot Splash Greeting", prefs.splashGreeting, dp(16))
+        val centerInput = labeledInput(context, root, "Aurora Center Glow Name", prefs.brandCenterAurora, dp(16))
 
         val btnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -75,7 +74,6 @@ object ManageDialogs {
         val saveBtn = actionPill(context, if (isFirstRun) "Save & Launch" else "Save Forever", dp(14), accent = true) {
             prefs.brandTopLeft = topInput.text.toString()
             prefs.brandCenterAurora = centerInput.text.toString()
-            prefs.splashGreeting = greetingInput.text.toString()
             prefs.isBrandSetupDone = true
             dialog.dismiss()
             onSaved()

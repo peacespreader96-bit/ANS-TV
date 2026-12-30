@@ -1,8 +1,5 @@
 package com.afrozkhan.anstv
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -15,7 +12,6 @@ import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -32,17 +28,15 @@ import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.random.Random
 
 /**
- * ANS v2.0 Android TV Launcher:
- * - Real OpenGL ES 2.0 GLSL fragment shader aurora + 4 themes + custom JPG/MP4 wallpaper
- * - One-time customizable branding (ANS / KHANS / WELCOME BOSS)
- * - Synthesized PS5/tvOS startup swell & tactile D-pad clicks
- * - Boot & Power-On Miracle Splash (0 ms instant on normal Home return)
- * - Minimal Top Bar + optional Live System Stats Pill
+ * ANS v2.3 Android TV Launcher:
+ * - Magic Living Silk-Ribbon Aurora (pure HWUI Canvas, 30 FPS, zero OpenGL/DPI bugs) + 4 themes
+ * - Instant Home boot (zero splash delay)
+ * - Minimal Top Bar (Brand + optional RAM/Storage/Online pill | Clock + Wi-Fi + System Settings + ANS Settings)
  * - Centered Home Dock + Press-Down Full App Drawer
- * - Idle Screensaver Mode with floating clock
+ * - Idle Screensaver Mode with perimeter-safe floating clock (never overlaps KHANS or glow)
+ * - GitHub Releases Auto-Updater
  */
 class MainActivity : Activity() {
 
@@ -58,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var statsPillView: TextView
     private lateinit var clockView: TextView
     private lateinit var wifiButton: ImageView
+    private lateinit var systemSettingsButton: ImageView
     private lateinit var settingsButton: ImageView
     private lateinit var dockScroll: HorizontalScrollView
     private lateinit var dockRow: LinearLayout
@@ -68,21 +63,13 @@ class MainActivity : Activity() {
     private lateinit var drawerGrid: GridLayout
     private var isDrawerOpen = false
 
-    // Boot / Wake Miracle Splash
-    private lateinit var splashOverlay: LinearLayout
-    private lateinit var welcomeTitle: TextView
-    private lateinit var welcomeSub: TextView
-    private var splashAnimator: ValueAnimator? = null
-    private var isSplashShowing = false
-    private var pendingSplash = false
-    private var splashStartUptimeMs = 0L
-
-    // Idle Screensaver Overlay
+    // Idle Screensaver Overlay (perimeter-safe, never overlaps center wordmark/glow)
     private lateinit var screensaverOverlay: FrameLayout
     private lateinit var screensaverClockBox: LinearLayout
     private lateinit var screensaverTime: TextView
     private lateinit var screensaverDate: TextView
     private var isScreensaverActive = false
+    private var screensaverCornerIndex = 0
 
     private val clockFormat = SimpleDateFormat("EEE · dd MMM · hh:mm a", Locale.US)
     private val ssTimeFormat = SimpleDateFormat("hh:mm", Locale.US)
@@ -92,15 +79,8 @@ class MainActivity : Activity() {
     private var lastFocusedPkg: String? = null
     private var pendingBannerTargetPkg: String? = null
 
-    private val startSplashRunnable = Runnable {
-        if (!isFinishing && !isDestroyed && pendingSplash) {
-            pendingSplash = false
-            playMiracleSplash()
-        }
-    }
-
     private val idleTimeoutRunnable = Runnable {
-        if (!isFinishing && !isDestroyed && !isSplashShowing && !isDrawerOpen) {
+        if (!isFinishing && !isDestroyed && !isDrawerOpen) {
             enterScreensaver()
         }
     }
@@ -109,16 +89,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (!isScreensaverActive) return
             updateClock()
-            val maxX = (screensaverOverlay.width - screensaverClockBox.width - dp(96)).coerceAtLeast(dp(40))
-            val maxY = (screensaverOverlay.height - screensaverClockBox.height - dp(96)).coerceAtLeast(dp(40))
-            val tx = dp(48) + Random.nextInt(maxX)
-            val ty = dp(48) + Random.nextInt(maxY)
-            screensaverClockBox.animate()
-                .x(tx.toFloat())
-                .y(ty.toFloat())
-                .setDuration(2400L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
+            moveScreensaverClockToSafeCorner(animate = true)
             mainHandler.postDelayed(this, 18_000L)
         }
     }
@@ -141,8 +112,7 @@ class MainActivity : Activity() {
                 ConnectivityManager.CONNECTIVITY_ACTION -> updateWifiIndicator()
                 Intent.ACTION_SCREEN_ON -> {
                     exitScreensaver()
-                    pendingSplash = true
-                    if (hasWindowFocus()) schedulePendingSplash(350L)
+                    resetIdleTimer()
                 }
             }
         }
@@ -151,7 +121,6 @@ class MainActivity : Activity() {
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshApps()
-        runSilentUpdateCheck()
         }
     }
 
@@ -168,27 +137,15 @@ class MainActivity : Activity() {
         updateWifiIndicator()
         registerReceivers()
         refreshApps()
+        runSilentUpdateCheck()
 
         if (!prefs.isBrandSetupDone) {
-            // First-run one-time brand personalization dialog
-            splashOverlay.visibility = View.GONE
-            contentLayer.alpha = 1f
-            backdrop.setSplashState(0f, 1f)
             mainHandler.postDelayed({
                 ManageDialogs.showBrandSetupDialog(this, prefs, isFirstRun = true) {
                     applySavedCustomization()
-                    hasPlayedBootSplash = true
-                    playMiracleSplash()
+                    focusBestTile()
                 }
             }, 250L)
-        } else if (!hasPlayedBootSplash) {
-            hasPlayedBootSplash = true
-            pendingSplash = true
-            prepareSplashHoldState()
-        } else {
-            splashOverlay.visibility = View.GONE
-            contentLayer.alpha = 1f
-            backdrop.setSplashState(0f, 1f)
         }
     }
 
@@ -196,16 +153,11 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         exitScreensaver()
         if (isDrawerOpen) closeDrawer()
-        if (!isSplashShowing && !pendingSplash) {
-            focusBestTile()
-        }
+        focusBestTile()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && pendingSplash && !isSplashShowing) {
-            schedulePendingSplash(400L)
-        }
         if (hasFocus) resetIdleTimer()
     }
 
@@ -216,9 +168,6 @@ class MainActivity : Activity() {
         updateWifiIndicator()
         syncStatsPillLoop()
         resetIdleTimer()
-        if (pendingSplash && hasWindowFocus() && !isSplashShowing) {
-            schedulePendingSplash(400L)
-        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -236,7 +185,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        splashAnimator?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(systemReceiver) }
         runCatching { unregisterReceiver(packageReceiver) }
@@ -254,14 +202,6 @@ class MainActivity : Activity() {
                 return true
             }
             resetIdleTimer()
-
-            if (isSplashShowing) {
-                val elapsed = SystemClock.uptimeMillis() - splashStartUptimeMs
-                if (elapsed > 900L && isUserNavKey(event.keyCode)) {
-                    finishSplashImmediately()
-                }
-                return true
-            }
 
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (isDrawerOpen) {
@@ -307,24 +247,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isUserNavKey(keyCode: Int): Boolean {
-        return keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-            keyCode == KeyEvent.KEYCODE_ENTER ||
-            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-            keyCode == KeyEvent.KEYCODE_BACK
-    }
-
     private fun buildUi() {
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF050710.toInt())
+            setBackgroundColor(0xFF040610.toInt())
             clipChildren = false
             clipToPadding = false
         }
 
-        // Layer 1: GLSL OpenGL ES 2.0 Aurora / Custom Photo or Video Loop + Holographic Wordmark
+        // Layer 1: Magic Living Silk-Ribbon Aurora / Custom Photo or Video Loop + Holographic Wordmark
         backdrop = AuroraBackdropContainer(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -399,14 +329,19 @@ class MainActivity : Activity() {
         }
         topBar.addView(clockView)
 
-        wifiButton = createTopPillIcon(R.drawable.ic_wifi, "Wi-Fi") {
+        wifiButton = createTopPillIcon(R.drawable.ic_wifi, "Wi-Fi Settings") {
             sound.playConfirm()
-            QuickActions.toggleOrOpenWifi(this)
-            mainHandler.postDelayed({ updateWifiIndicator() }, 1200L)
+            QuickActions.openWifiSettings(this)
         }
         topBar.addView(wifiButton)
 
-        settingsButton = createTopPillIcon(R.drawable.ic_settings, "Settings") {
+        systemSettingsButton = createTopPillIcon(R.drawable.ic_system_settings, "Android System Settings") {
+            sound.playConfirm()
+            QuickActions.openTvSettings(this)
+        }
+        topBar.addView(systemSettingsButton)
+
+        settingsButton = createTopPillIcon(R.drawable.ic_settings, "ANS Settings") {
             sound.playConfirm()
             openSettingsMenu()
         }
@@ -522,7 +457,7 @@ class MainActivity : Activity() {
         drawerOverlay.addView(drawerScroll)
         root.addView(drawerOverlay)
 
-        // Layer 4: Idle Screensaver Floating Clock
+        // Layer 4: Idle Screensaver Perimeter Clock (never overlaps center KHANS & aurora glow)
         screensaverOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             alpha = 0f
@@ -540,16 +475,16 @@ class MainActivity : Activity() {
             )
         }
         screensaverTime = TextView(this).apply {
-            textSize = 54f
+            textSize = 42f
             letterSpacing = 0.08f
-            setTextColor(0xCCFFFFFF.toInt())
+            setTextColor(0xD8FFFFFF.toInt())
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setShadowLayer(20f, 0f, 0f, 0x8038BDF8.toInt())
+            setShadowLayer(16f, 0f, 0f, 0x8038BDF8.toInt())
         }
         screensaverDate = TextView(this).apply {
-            textSize = 15f
+            textSize = 13f
             letterSpacing = 0.16f
-            setTextColor(0x9993C5FD.toInt())
+            setTextColor(0xAA93C5FD.toInt())
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         screensaverClockBox.addView(screensaverTime)
@@ -557,46 +492,11 @@ class MainActivity : Activity() {
         screensaverOverlay.addView(screensaverClockBox)
         root.addView(screensaverOverlay)
 
-        // Layer 5: Miracle Boot & Wake Splash Overlay
-        splashOverlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        welcomeTitle = TextView(this).apply {
-            textSize = 50f
-            letterSpacing = 0.28f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            setShadowLayer(36f, 0f, 0f, 0xE638BDF8.toInt())
-            gravity = Gravity.CENTER
-        }
-        welcomeSub = TextView(this).apply {
-            textSize = 16f
-            letterSpacing = 0.36f
-            setTextColor(0xE093C5FD.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
-        }
-        splashOverlay.addView(welcomeTitle)
-        splashOverlay.addView(welcomeSub)
-        root.addView(splashOverlay)
-
         setContentView(root)
     }
 
     private fun applySavedCustomization() {
         brandLogoView.text = prefs.brandTopLeft.uppercase(Locale.US)
-        welcomeTitle.text = prefs.splashGreeting.uppercase(Locale.US)
-        welcomeSub.text = "${prefs.brandTopLeft.uppercase(Locale.US)}  ·  ${prefs.brandCenterAurora.uppercase(Locale.US)}"
         backdrop.applyBranding(prefs.brandCenterAurora)
         backdrop.applyTheme(prefs.auroraTheme)
         backdrop.setMotionEnabled(prefs.auroraMotionEnabled)
@@ -648,94 +548,12 @@ class MainActivity : Activity() {
         }
     }
 
-    // --- Miracle Boot / Wake Splash ---
-
-    private fun schedulePendingSplash(delayMs: Long) {
-        prepareSplashHoldState()
-        mainHandler.removeCallbacks(startSplashRunnable)
-        mainHandler.postDelayed(startSplashRunnable, delayMs)
-    }
-
-    private fun prepareSplashHoldState() {
-        splashOverlay.visibility = View.VISIBLE
-        splashOverlay.alpha = 0f
-        splashOverlay.translationY = 0f
-        welcomeTitle.scaleX = 0.84f
-        welcomeTitle.scaleY = 0.84f
-        welcomeSub.alpha = 0f
-        contentLayer.alpha = 0f
-        dockScroll.translationY = dp(44).toFloat()
-        backdrop.setSplashState(0.01f, 0f)
-    }
-
-    private fun playMiracleSplash() {
-        isSplashShowing = true
-        splashStartUptimeMs = SystemClock.uptimeMillis()
-        prepareSplashHoldState()
-        sound.playBootSwell()
-
-        splashAnimator?.cancel()
-        splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3000L
-            interpolator = DecelerateInterpolator(1.25f)
-            addUpdateListener { anim ->
-                val p = anim.animatedValue as Float
-                when {
-                    p < 0.36f -> {
-                        val t = p / 0.36f
-                        backdrop.setSplashState(t, 0f)
-                        splashOverlay.alpha = t.coerceIn(0f, 1f)
-                        val s = 0.84f + 0.18f * t
-                        welcomeTitle.scaleX = s
-                        welcomeTitle.scaleY = s
-                        welcomeSub.alpha = ((t - 0.30f) / 0.70f).coerceIn(0f, 1f)
-                    }
-                    p < 0.74f -> {
-                        backdrop.setSplashState(1f, 0f)
-                        splashOverlay.alpha = 1f
-                        welcomeTitle.scaleX = 1.02f
-                        welcomeTitle.scaleY = 1.02f
-                        welcomeSub.alpha = 1f
-                    }
-                    else -> {
-                        val t = ((p - 0.74f) / 0.26f).coerceIn(0f, 1f)
-                        splashOverlay.alpha = 1f - t
-                        splashOverlay.translationY = -dp(26) * t
-                        backdrop.setSplashState(0f, t)
-                        contentLayer.alpha = t
-                        dockScroll.translationY = dp(44) * (1f - t)
-                    }
-                }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    finishSplashImmediately()
-                }
-            })
-            start()
-        }
-    }
-
-    private fun finishSplashImmediately() {
-        mainHandler.removeCallbacks(startSplashRunnable)
-        splashAnimator?.cancel()
-        pendingSplash = false
-        isSplashShowing = false
-        splashOverlay.visibility = View.GONE
-        splashOverlay.translationY = 0f
-        contentLayer.alpha = 1f
-        dockScroll.translationY = 0f
-        backdrop.setSplashState(0f, 1f)
-        focusBestTile()
-        resetIdleTimer()
-    }
-
-    // --- Idle Screensaver ---
+    // --- Idle Screensaver (Perimeter-Safe: Never Overlaps Center Wordmark / Glow) ---
 
     private fun resetIdleTimer() {
         mainHandler.removeCallbacks(idleTimeoutRunnable)
         val timeoutSec = prefs.screensaverTimeoutSec
-        if (timeoutSec > 0 && !isSplashShowing && !isDrawerOpen) {
+        if (timeoutSec > 0 && !isDrawerOpen) {
             mainHandler.postDelayed(idleTimeoutRunnable, timeoutSec * 1000L)
         }
     }
@@ -747,9 +565,54 @@ class MainActivity : Activity() {
         contentLayer.animate().alpha(0f).setDuration(800L).start()
         updateClock()
         screensaverOverlay.visibility = View.VISIBLE
-        screensaverOverlay.animate().alpha(1f).setDuration(900L).start()
+        screensaverOverlay.post {
+            moveScreensaverClockToSafeCorner(animate = false)
+            screensaverOverlay.animate().alpha(1f).setDuration(900L).start()
+        }
         mainHandler.removeCallbacks(screensaverDriftRunnable)
-        mainHandler.post(screensaverDriftRunnable)
+        mainHandler.postDelayed(screensaverDriftRunnable, 18_000L)
+    }
+
+    /**
+     * Cycles the idle clock cleanly across bottom & top perimeter corners so it NEVER
+     * touches the center wordmark ("KHANS") or main aurora glow band.
+     */
+    private fun moveScreensaverClockToSafeCorner(animate: Boolean) {
+        val ow = screensaverOverlay.width
+        val oh = screensaverOverlay.height
+        if (ow <= 0 || oh <= 0) return
+
+        val cw = screensaverClockBox.width.takeIf { it > 0 } ?: dp(220)
+        val ch = screensaverClockBox.height.takeIf { it > 0 } ?: dp(86)
+        val marginX = dp(52).toFloat()
+        val topY = dp(34).toFloat()
+        val bottomY = (oh - ch - dp(40)).toFloat().coerceAtLeast(oh * 0.76f)
+        val rightX = (ow - cw - dp(52)).toFloat().coerceAtLeast(marginX)
+        val centerX = ((ow - cw) * 0.5f).coerceAtLeast(marginX)
+
+        // 5 clean perimeter spots — all strictly outside the center KHANS & aurora band
+        val spots = arrayOf(
+            marginX to bottomY,   // Bottom-Left
+            rightX to bottomY,    // Bottom-Right
+            rightX to topY,       // Top-Right
+            marginX to topY,      // Top-Left
+            centerX to bottomY    // Bottom-Center
+        )
+        val (tx, ty) = spots[screensaverCornerIndex % spots.size]
+        screensaverCornerIndex = (screensaverCornerIndex + 1) % spots.size
+
+        if (animate) {
+            screensaverClockBox.animate()
+                .x(tx)
+                .y(ty)
+                .setDuration(2200L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        } else {
+            screensaverClockBox.animate().cancel()
+            screensaverClockBox.x = tx
+            screensaverClockBox.y = ty
+        }
     }
 
     private fun exitScreensaver() {
@@ -801,7 +664,7 @@ class MainActivity : Activity() {
                 }
             }
             dockRow.addView(emptyBtn)
-            if (!isSplashShowing && !pendingSplash) emptyBtn.requestFocus()
+            emptyBtn.requestFocus()
             return
         }
 
@@ -833,7 +696,7 @@ class MainActivity : Activity() {
             dockRow.addView(tile)
         }
 
-        if (!isSplashShowing && !pendingSplash && !isDrawerOpen) {
+        if (!isDrawerOpen) {
             focusBestTile()
         }
     }
@@ -971,7 +834,7 @@ class MainActivity : Activity() {
 
     private fun openSettingsMenu() {
         val statsSummary = QuickActions.readSystemStats(this)
-        val motionLabel = if (prefs.auroraMotionEnabled) "DRIFT" else "STATIC"
+        val motionShort = if (prefs.auroraMotionEnabled) "Moving" else "Static"
         val soundLabel = if (prefs.soundEnabled) "ON" else "OFF"
         val pillLabel = if (prefs.showStatsPill) "ON" else "OFF"
         val ssLabel = when (prefs.screensaverTimeoutSec) {
@@ -990,13 +853,13 @@ class MainActivity : Activity() {
                 "Manage Home Dock (Show / Hide)" to {
                     ManageDialogs.showManageAppsDialog(this, store) { renderDock(store.getVisibleApps()) }
                 },
-                "Open Full App Drawer" to { openDrawer() },
-                "Aurora Theme (${prefs.auroraTheme.displayName})" to { openThemeMenu() },
-                "Aurora Motion: $motionLabel" to {
-                    prefs.auroraMotionEnabled = !prefs.auroraMotionEnabled
-                    backdrop.setMotionEnabled(prefs.auroraMotionEnabled)
-                    Toast.makeText(this, "Aurora Motion: ${if (prefs.auroraMotionEnabled) "Hardware Drift" else "Static (0% Idle GPU)"}", Toast.LENGTH_SHORT).show()
+                "Aurora Themes (${prefs.auroraTheme.displayName} · $motionShort)" to { openThemeMenu() },
+                "System Stats Pill on Home: $pillLabel" to {
+                    prefs.showStatsPill = !prefs.showStatsPill
+                    syncStatsPillLoop()
                 },
+                updateMenuLabel() to { handleUpdateMenuClick() },
+                "Idle Screensaver: $ssLabel" to { openScreensaverMenu() },
                 "Wallpaper / Video Loop (${prefs.wallpaperMode.id.uppercase(Locale.US)})" to { openWallpaperMenu() },
                 "Rename TV Brand & Glow (${prefs.brandTopLeft} / ${prefs.brandCenterAurora})" to {
                     ManageDialogs.showBrandSetupDialog(this, prefs, isFirstRun = false) {
@@ -1007,21 +870,13 @@ class MainActivity : Activity() {
                     prefs.soundEnabled = !prefs.soundEnabled
                     if (prefs.soundEnabled) sound.playConfirm()
                     Toast.makeText(this, "Sound Effects ${if (prefs.soundEnabled) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
-                },
-                "Idle Screensaver: $ssLabel" to { openScreensaverMenu() },
-                "System Stats Pill on Home: $pillLabel" to {
-                    prefs.showStatsPill = !prefs.showStatsPill
-                    syncStatsPillLoop()
-                },
-                updateMenuLabel() to { handleUpdateMenuClick() },
-                "Replay \"${prefs.splashGreeting}\" Splash" to { playMiracleSplash() },
-                "Android TV System Settings" to { QuickActions.openTvSettings(this) }
+                }
             )
         )
     }
 
     private fun openThemeMenu() {
-        val items = AuroraTheme.entries.map { theme ->
+        val themeItems = AuroraTheme.entries.map { theme ->
             val mark = if (theme == prefs.auroraTheme) "✓  " else ""
             "$mark${theme.displayName}" to {
                 prefs.auroraTheme = theme
@@ -1031,16 +886,34 @@ class MainActivity : Activity() {
                 sound.playConfirm()
             }
         }
-        QuickActions.showGlassMenu(this, "Aurora Shader Theme", "GPU GLSL Plasma Presets", items)
+        val motionState = if (prefs.auroraMotionEnabled) "Magic Moving" else "Static (0% Idle GPU)"
+        val motionToggle = listOf(
+            "Aurora Motion: $motionState" to {
+                prefs.auroraMotionEnabled = !prefs.auroraMotionEnabled
+                backdrop.setMotionEnabled(prefs.auroraMotionEnabled)
+                sound.playConfirm()
+                Toast.makeText(
+                    this,
+                    "Aurora Motion: ${if (prefs.auroraMotionEnabled) "Magic Moving" else "Static (0% Idle GPU)"}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+        QuickActions.showGlassMenu(
+            this,
+            "Aurora Themes & Motion",
+            "Silk-Ribbon Aurora Presets + Motion Control",
+            themeItems + motionToggle
+        )
     }
 
     private fun openWallpaperMenu() {
         QuickActions.showGlassMenu(
             context = this,
             title = "Wallpaper & Video Loop",
-            subtitle = "Choose pure GLSL Aurora or local TV media",
+            subtitle = "Choose Magic Aurora or local TV media",
             items = listOf(
-                "Pure GLSL Shader Aurora (Default)" to {
+                "Magic Living Aurora (Default)" to {
                     prefs.clearWallpaper()
                     backdrop.applyWallpaper(WallpaperMode.SHADER, "")
                     sound.playConfirm()
@@ -1088,7 +961,7 @@ class MainActivity : Activity() {
         QuickActions.showGlassMenu(
             this,
             "Idle Screensaver",
-            "Fades dock and floats clock over breathing aurora",
+            "Fades dock and floats clock cleanly along screen corners",
             items + listOf("Preview Screensaver Now" to { enterScreensaver() })
         )
     }
@@ -1128,7 +1001,6 @@ class MainActivity : Activity() {
             ).show()
         }
     }
-
 
     // --- GitHub Releases Updater ---
 
@@ -1199,7 +1071,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateWifiIndicator() {
-        val connected = QuickActions.isWifiConnected(this)
+        val connected = QuickActions.isOnline(this)
         wifiButton.alpha = if (connected) 1.0f else 0.45f
     }
 
@@ -1225,7 +1097,6 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
-        private var hasPlayedBootSplash = false
         private const val REQ_PICK_WALLPAPER_IMAGE = 901
         private const val REQ_PICK_WALLPAPER_VIDEO = 902
         private const val REQ_PICK_APP_BANNER = 903
