@@ -1,15 +1,13 @@
-# ANS — Ultra-Fast Android TV Launcher (KHANS Edition)
+# ANS v2.0 — Ultra-Fast Android TV Launcher (OpenGL ES Shader Edition)
 
-Zero-dependency, zero-ad, pure Kotlin Android TV launcher engineered for 2 GB RAM Redmi / Mi Smart TVs.
+Zero third-party runtime dependencies, zero ads, zero internet permission.
 
-## Highlights
-- **Zero third-party runtime dependencies:** No Compose, no Glide, no Room, no internet permission (~250 KB APK, ~15–20 MB RAM).
-- **Live Moving KHANS Aurora:** 60 FPS GPU-accelerated `AuroraView` with dynamic focus-color morphing; auto-pauses in background (0% CPU/GPU while streaming).
-- **Miracle "Welcome Boss" Splash:** Plays once on cold boot (instant 0 ms Home return afterward; replayable from Settings).
-- **Minimal Top Bar:** Only **ANS** wordmark + **Day · Date · Time** + **Wi-Fi** + **Settings**.
-- **Full App Control (down to 1 app):** Long-press **OK** on any tile to hide/reorder, or open **Settings → Manage Apps** to pick exactly which TV & sideloaded apps appear.
-
-## Making ANS your default TV launcher
-1. Install the APK on your Redmi TV (via Send Files to TV or ADB).
-2. Open **ANS** once to confirm your apps appear.
-3. Freeze `com.google.android.tvlauncher` and `com.mitv.tvhome.atv` in **GEMFREEZE** (under the **Caution** tab), then press **Home** on your remote.
+## v2.0 Upgrades
+- **Real OpenGL ES 2.0 GLSL Fragment Shader Aurora:** Liquid silk plasma + volumetric light rays + 4 curated themes (*Prismatic*, *Royal Gold*, *Crimson Noir*, *Cyber Emerald*) + dynamic focus-color morphing at 60 FPS.
+- **Custom Photo & Video Loop Wallpaper:** Pick any `.jpg`/`.png`/`.mp4` from TV storage with built-in D-pad file browser fallback.
+- **One-Time Brand Renamer:** First-run setup lets anyone customize the Top-Left Brand (`ANS`), Aurora Center Name (`KHANS`), and Boot Greeting (`WELCOME BOSS`) — saved forever and editable anytime in Settings.
+- **Cinematic Startup Chime + Tactile D-pad Clicks:** Synthesized native `SoundPool` audio cues (toggleable in Settings, zero external audio bloat).
+- **Press-Down Full App Drawer:** Keep 1–5 favorite apps on the hero dock; press Down to slide smoothly into every installed TV & sideloaded app.
+- **Custom Banner & App Rename:** Long-press OK on any tile to rename it or assign a custom widescreen banner image.
+- **Idle Screensaver Mode:** Fades out the dock after inactivity, leaving the slow breathing aurora + gently drifting minimal clock.
+- **Live System Stats Pill:** Optional toggle showing real Free RAM & Wi-Fi Mbps link speed.

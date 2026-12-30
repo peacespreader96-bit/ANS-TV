@@ -26,4 +26,12 @@ class AppOrderLogicTest {
         assertEquals(order, AppOrderLogic.movePackage(order, "com.a", -1))
         assertEquals(order, AppOrderLogic.movePackage(order, "com.c", +1))
     }
+
+    @Test
+    fun resolvesAuroraThemesAndWallpaperModesSafely() {
+        assertEquals(AuroraTheme.PRISMATIC, AuroraTheme.fromId("unknown"))
+        assertEquals(AuroraTheme.ROYAL_GOLD, AuroraTheme.fromId("royal_gold"))
+        assertEquals(WallpaperMode.SHADER, WallpaperMode.fromId(null))
+        assertEquals(WallpaperMode.VIDEO, WallpaperMode.fromId("video"))
+    }
 }

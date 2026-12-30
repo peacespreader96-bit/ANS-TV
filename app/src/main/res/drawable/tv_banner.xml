@@ -4,24 +4,10 @@
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-    <path
-        android:fillColor="#070A16"
-        android:pathData="M0,0h320v180h-320z" />
-    <path
-        android:fillColor="#7C3AED"
-        android:fillAlpha="0.38"
-        android:pathData="M0,110 Q90,40 175,90 T320,65 L320,180 L0,180 Z" />
-    <path
-        android:fillColor="#00E5FF"
-        android:fillAlpha="0.22"
-        android:pathData="M0,125 Q120,65 200,110 T320,85 L320,180 L0,180 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M112,62 L134,118 L124,118 L119,105 L105,105 L100,118 L90,118 Z M112,77 L107.5,96 L116.5,96 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M144,62 L154,62 L176,100 L176,62 L185,62 L185,118 L175,118 L153,80 L153,118 L144,118 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M214,61 C224,61 231,66 233,74 L223,76 C222,71 218,69 213,69 C208,69 205,71 205,75 C205,79 208,80 216,83 C227,86 234,91 234,101 C234,112 225,119 213,119 C201,119 194,113 192,103 L202,101 C203,107 207,111 214,111 C220,111 224,108 224,102 C224,97 221,95 212,92 C202,89 195,85 195,76 C195,66 203,61 214,61 Z" />
+    <path android:fillColor="#070A16" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#7C3AED" android:fillAlpha="0.40" android:pathData="M0,110 Q90,40 175,90 T320,65 L320,180 L0,180 Z" />
+    <path android:fillColor="#00E5FF" android:fillAlpha="0.24" android:pathData="M0,125 Q120,65 200,110 T320,85 L320,180 L0,180 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M112,62 L134,118 L124,118 L119,105 L105,105 L100,118 L90,118 Z M112,77 L107.5,96 L116.5,96 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M144,62 L154,62 L176,100 L176,62 L185,62 L185,118 L175,118 L153,80 L153,118 L144,118 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M214,61 C224,61 231,66 233,74 L223,76 C222,71 218,69 213,69 C208,69 205,71 205,75 C205,79 208,80 216,83 C227,86 234,91 234,101 C234,112 225,119 213,119 C201,119 194,113 192,103 L202,101 C203,107 207,111 214,111 C220,111 224,108 224,102 C224,97 221,95 212,92 C202,89 195,85 195,76 C195,66 203,61 214,61 Z" />
 </vector>

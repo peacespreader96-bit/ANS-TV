@@ -17,15 +17,18 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Glossy tvOS / PS5 style rounded app banner tile with spring focus lift,
- * luminous rim border, specular glass sheen, and D-pad long-press support.
+ * Glossy tvOS / PS5 style rounded app banner card with spring focus lift,
+ * luminous rim border, glass specular sheen, and D-pad long-press + Menu key support.
  */
 class AppTileView(
     context: Context,
     val app: TvAppEntry,
+    private val compact: Boolean = false,
     private val onFocused: (TvAppEntry) -> Unit,
     private val onLaunch: (TvAppEntry) -> Unit,
-    private val onLongPressMenu: (TvAppEntry) -> Unit
+    private val onLongPressMenu: (TvAppEntry) -> Unit,
+    private val onDpadDownFromTile: (() -> Boolean)? = null,
+    private val onDpadUpFromTile: (() -> Boolean)? = null
 ) : LinearLayout(context) {
 
     private val density = context.resources.displayMetrics.density
@@ -46,18 +49,18 @@ class AppTileView(
         clipChildren = false
         clipToPadding = false
 
-        val tileW = dp(208)
-        val tileH = dp(118)
-        val cornerRadius = dp(18).toFloat()
+        val tileW = dp(if (compact) 168 else 208)
+        val tileH = dp(if (compact) 96 else 118)
+        val cornerRadius = dp(if (compact) 14 else 18).toFloat()
 
         layoutParams = MarginLayoutParams(tileW, LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(12)
-            marginEnd = dp(12)
-            topMargin = dp(16)
+            val hMargin = dp(if (compact) 8 else 12)
+            marginStart = hMargin
+            marginEnd = hMargin
+            topMargin = dp(if (compact) 10 else 16)
             bottomMargin = dp(10)
         }
 
-        // Outer card with rounded clip
         cardContainer = FrameLayout(context).apply {
             layoutParams = LayoutParams(tileW, tileH)
             elevation = dp(6).toFloat()
@@ -69,7 +72,6 @@ class AppTileView(
             }
         }
 
-        // Background: official TV banner OR rich glossy gradient card for sideloaded apps
         if (app.banner != null) {
             val bannerView = ImageView(context).apply {
                 layoutParams = FrameLayout.LayoutParams(
@@ -85,15 +87,13 @@ class AppTileView(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
                     brighten(app.accentColor, 0.92f),
-                    darken(app.accentColor, 0.32f)
+                    darken(app.accentColor, 0.30f)
                 )
-            ).apply {
-                this.cornerRadius = cornerRadius
-            }
+            ).apply { this.cornerRadius = cornerRadius }
             cardContainer.background = bgGrad
 
             val iconView = ImageView(context).apply {
-                val iconSize = dp(58)
+                val iconSize = dp(if (compact) 46 else 58)
                 layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageDrawable(app.icon)
@@ -101,7 +101,6 @@ class AppTileView(
             cardContainer.addView(iconView)
         }
 
-        // Subtle top-left glass specular reflection sheen
         val glassSheen = View(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -115,7 +114,6 @@ class AppTileView(
         }
         cardContainer.addView(glassSheen)
 
-        // Luminous rim border (subtle when idle, glowing prismatic accent when focused)
         idleRimDrawable = GradientDrawable().apply {
             this.cornerRadius = cornerRadius
             setColor(Color.TRANSPARENT)
@@ -137,17 +135,16 @@ class AppTileView(
         cardContainer.addView(rimOverlay)
         addView(cardContainer)
 
-        // Crisp app label underneath
         labelView = TextView(context).apply {
             text = app.label
-            textSize = 13.5f
+            textSize = if (compact) 12.5f else 13.5f
             setTextColor(0xB8E2E8F0.toInt())
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(tileW, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+                topMargin = dp(8)
             }
         }
         addView(labelView)
@@ -164,16 +161,24 @@ class AppTileView(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO) {
-            onLongPressMenu(app)
-            return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                onLongPressMenu(app)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (onDpadDownFromTile?.invoke() == true) return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (onDpadUpFromTile?.invoke() == true) return true
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
 
     private fun animateFocus(focused: Boolean) {
-        val scale = if (focused) 1.12f else 1.0f
-        val ty = if (focused) -dp(8).toFloat() else 0f
+        val scale = if (focused) (if (compact) 1.09f else 1.12f) else 1.0f
+        val ty = if (focused) -dp(if (compact) 5 else 8).toFloat() else 0f
         val elev = if (focused) dp(24).toFloat() else dp(6).toFloat()
 
         animate().cancel()
@@ -181,8 +186,8 @@ class AppTileView(
             .scaleX(scale)
             .scaleY(scale)
             .translationY(ty)
-            .setDuration(if (focused) 190L else 140L)
-            .setInterpolator(OvershootInterpolator(1.3f))
+            .setDuration(if (focused) 185L else 135L)
+            .setInterpolator(OvershootInterpolator(1.25f))
             .start()
 
         cardContainer.elevation = elev
