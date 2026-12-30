@@ -15,6 +15,7 @@ import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -34,7 +35,8 @@ import java.util.Locale
  * ANS Android TV Launcher (KHANS Edition).
  * - Top bar: ONLY ANS wordmark + Day · Date · Time + Wi-Fi + Settings
  * - Center: Live moving KHANS aurora morphing to focused app color
- * - Boot Miracle Splash: "WELCOME BOSS" with aurora shockwave on cold boot (0 ms on Home return)
+ * - Miracle "WELCOME BOSS" Splash: Plays on TV boot AND power-on wake once window is visible
+ *   (0 ms instant on normal Home button returns while TV is already awake)
  * - Dock: Glossy banners, centered even with 1 app, long-press OK to hide/reorder
  */
 class MainActivity : Activity() {
@@ -55,7 +57,16 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var splashAnimator: ValueAnimator? = null
     private var isSplashShowing = false
+    private var pendingSplash = false
+    private var splashStartUptimeMs = 0L
     private var lastFocusedPkg: String? = null
+
+    private val startSplashRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && pendingSplash) {
+            pendingSplash = false
+            playMiracleSplash()
+        }
+    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -64,6 +75,13 @@ class MainActivity : Activity() {
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED -> updateClock()
                 ConnectivityManager.CONNECTIVITY_ACTION -> updateWifiIndicator()
+                Intent.ACTION_SCREEN_ON -> {
+                    // TV just woke from standby -> queue the "WELCOME BOSS" splash
+                    pendingSplash = true
+                    if (hasWindowFocus()) {
+                        schedulePendingSplash(350L)
+                    }
+                }
             }
         }
     }
@@ -85,7 +103,9 @@ class MainActivity : Activity() {
 
         if (!hasPlayedBootSplash) {
             hasPlayedBootSplash = true
-            playMiracleSplash()
+            pendingSplash = true
+            // Keep Home hidden behind obsidian until TV boot animation finishes and window gains focus
+            prepareSplashHoldState()
         } else {
             splashOverlay.visibility = View.GONE
             contentLayer.alpha = 1f
@@ -95,9 +115,18 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        // Instant 0 ms Home return — skip splash if already booted
-        if (isSplashShowing) finishSplashImmediately()
-        focusBestTile()
+        // Do NOT cancel an active boot/wake splash when Android TV dispatches a follow-up HOME intent
+        if (!isSplashShowing && !pendingSplash) {
+            focusBestTile()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && pendingSplash && !isSplashShowing) {
+            // Wait 400ms after TV display reveals the window so the boot animation is completely gone
+            schedulePendingSplash(400L)
+        }
     }
 
     override fun onResume() {
@@ -105,6 +134,9 @@ class MainActivity : Activity() {
         auroraView.startAnimation()
         updateClock()
         updateWifiIndicator()
+        if (pendingSplash && hasWindowFocus() && !isSplashShowing) {
+            schedulePendingSplash(400L)
+        }
     }
 
     override fun onPause() {
@@ -123,14 +155,46 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isSplashShowing && event.action == KeyEvent.ACTION_DOWN) {
-            finishSplashImmediately()
+            // Allow skipping with remote after the first 900ms, ignoring stray boot keys
+            val elapsed = SystemClock.uptimeMillis() - splashStartUptimeMs
+            if (elapsed > 900L && isUserNavKey(event.keyCode)) {
+                finishSplashImmediately()
+                return true
+            }
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            // Swallow Back on Home screen so the launcher never closes unexpectedly
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun isUserNavKey(keyCode: Int): Boolean {
+        return keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_BACK
+    }
+
+    private fun schedulePendingSplash(delayMs: Long) {
+        prepareSplashHoldState()
+        mainHandler.removeCallbacks(startSplashRunnable)
+        mainHandler.postDelayed(startSplashRunnable, delayMs)
+    }
+
+    private fun prepareSplashHoldState() {
+        splashOverlay.visibility = View.VISIBLE
+        splashOverlay.alpha = 0f
+        splashOverlay.translationY = 0f
+        welcomeTitle.scaleX = 0.84f
+        welcomeTitle.scaleY = 0.84f
+        welcomeSub.alpha = 0f
+        contentLayer.alpha = 0f
+        dockScroll.translationY = dp(44).toFloat()
+        auroraView.setSplashState(0.01f, 0f)
     }
 
     private fun buildUi() {
@@ -237,7 +301,7 @@ class MainActivity : Activity() {
         contentLayer.addView(dockScroll)
         root.addView(contentLayer)
 
-        // Layer 3: Miracle "Welcome Boss" Boot Splash Overlay
+        // Layer 3: Miracle "Welcome Boss" Boot & Wake Splash Overlay
         splashOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -250,24 +314,24 @@ class MainActivity : Activity() {
 
         welcomeTitle = TextView(this).apply {
             text = "WELCOME BOSS"
-            textSize = 46f
+            textSize = 50f
             letterSpacing = 0.28f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            setShadowLayer(32f, 0f, 0f, 0xCC38BDF8.toInt())
+            setShadowLayer(36f, 0f, 0f, 0xE638BDF8.toInt())
             gravity = Gravity.CENTER
         }
         welcomeSub = TextView(this).apply {
             text = "ANS  ·  KHANS"
-            textSize = 15f
+            textSize = 16f
             letterSpacing = 0.36f
-            setTextColor(0xCC93C5FD.toInt())
+            setTextColor(0xE093C5FD.toInt())
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(14) }
         }
         splashOverlay.addView(welcomeTitle)
         splashOverlay.addView(welcomeSub)
@@ -314,43 +378,40 @@ class MainActivity : Activity() {
 
     private fun playMiracleSplash() {
         isSplashShowing = true
-        splashOverlay.visibility = View.VISIBLE
-        splashOverlay.alpha = 0f
-        welcomeTitle.scaleX = 0.86f
-        welcomeTitle.scaleY = 0.86f
-        welcomeSub.alpha = 0f
-        contentLayer.alpha = 0f
-        dockScroll.translationY = dp(40).toFloat()
-        auroraView.setSplashState(0.01f, 0f)
+        splashStartUptimeMs = SystemClock.uptimeMillis()
+        prepareSplashHoldState()
 
         splashAnimator?.cancel()
         splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2350L
-            interpolator = DecelerateInterpolator(1.3f)
+            duration = 3000L
+            interpolator = DecelerateInterpolator(1.25f)
             addUpdateListener { anim ->
                 val p = anim.animatedValue as Float
                 when {
-                    p < 0.48f -> {
-                        val t = p / 0.48f
+                    p < 0.36f -> {
+                        val t = p / 0.36f
                         auroraView.setSplashState(t, 0f)
                         splashOverlay.alpha = t.coerceIn(0f, 1f)
-                        val s = 0.86f + 0.14f * t
+                        val s = 0.84f + 0.18f * t
                         welcomeTitle.scaleX = s
                         welcomeTitle.scaleY = s
-                        welcomeSub.alpha = ((t - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        welcomeSub.alpha = ((t - 0.30f) / 0.70f).coerceIn(0f, 1f)
                     }
-                    p < 0.72f -> {
+                    p < 0.74f -> {
+                        // Hold "WELCOME BOSS" clearly visible in full glory
                         auroraView.setSplashState(1f, 0f)
                         splashOverlay.alpha = 1f
+                        welcomeTitle.scaleX = 1.02f
+                        welcomeTitle.scaleY = 1.02f
                         welcomeSub.alpha = 1f
                     }
                     else -> {
-                        val t = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                        val t = ((p - 0.74f) / 0.26f).coerceIn(0f, 1f)
                         splashOverlay.alpha = 1f - t
-                        splashOverlay.translationY = -dp(24) * t
+                        splashOverlay.translationY = -dp(26) * t
                         auroraView.setSplashState(0f, t)
                         contentLayer.alpha = t
-                        dockScroll.translationY = dp(40) * (1f - t)
+                        dockScroll.translationY = dp(44) * (1f - t)
                     }
                 }
             }
@@ -364,7 +425,9 @@ class MainActivity : Activity() {
     }
 
     private fun finishSplashImmediately() {
+        mainHandler.removeCallbacks(startSplashRunnable)
         splashAnimator?.cancel()
+        pendingSplash = false
         isSplashShowing = false
         splashOverlay.visibility = View.GONE
         splashOverlay.translationY = 0f
@@ -405,7 +468,9 @@ class MainActivity : Activity() {
                 }
             }
             dockRow.addView(emptyBtn)
-            emptyBtn.requestFocus()
+            if (!isSplashShowing && !pendingSplash) {
+                emptyBtn.requestFocus()
+            }
             return
         }
 
@@ -429,7 +494,7 @@ class MainActivity : Activity() {
             dockRow.addView(tile)
         }
 
-        if (!isSplashShowing) {
+        if (!isSplashShowing && !pendingSplash) {
             focusBestTile()
         }
     }
@@ -512,6 +577,7 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
         registerReceiver(systemReceiver, sysFilter)
 
