@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var prefs: PrefsStore
     private lateinit var store: AppStore
     private lateinit var sound: SoundEngine
+    private lateinit var updater: AppUpdater
+    private var availableRelease: ReleaseInfo? = null
 
     private lateinit var backdrop: AuroraBackdropContainer
     private lateinit var contentLayer: FrameLayout
@@ -149,6 +151,7 @@ class MainActivity : Activity() {
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshApps()
+        runSilentUpdateCheck()
         }
     }
 
@@ -157,6 +160,7 @@ class MainActivity : Activity() {
         prefs = PrefsStore(applicationContext)
         store = AppStore(applicationContext, prefs)
         sound = SoundEngine(applicationContext, prefs)
+        updater = AppUpdater(applicationContext)
 
         buildUi()
         applySavedCustomization()
@@ -231,6 +235,7 @@ class MainActivity : Activity() {
         runCatching { unregisterReceiver(packageReceiver) }
         backdrop.onHostDestroy()
         sound.release()
+        updater.shutdown()
         store.shutdown()
         super.onDestroy()
     }
@@ -993,6 +998,7 @@ class MainActivity : Activity() {
                     prefs.showStatsPill = !prefs.showStatsPill
                     syncStatsPillLoop()
                 },
+                updateMenuLabel() to { handleUpdateMenuClick() },
                 "Replay \"${prefs.splashGreeting}\" Splash" to { playMiracleSplash() },
                 "Android TV System Settings" to { QuickActions.openTvSettings(this) }
             )
@@ -1106,6 +1112,68 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+    }
+
+
+    // --- GitHub Releases Updater ---
+
+    private fun updateMenuLabel(): String {
+        val rel = availableRelease
+        return if (rel != null) {
+            "⬇ Install Update (${rel.tagName})"
+        } else {
+            "Check for Updates (v${updater.currentVersionName()})"
+        }
+    }
+
+    private fun runSilentUpdateCheck() {
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            updater.checkForUpdate(silent = true) { release, _ ->
+                if (release != null) {
+                    availableRelease = release
+                    Toast.makeText(
+                        this,
+                        "ANS ${release.tagName} available — open Settings to update",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, 5500L)
+    }
+
+    private fun handleUpdateMenuClick() {
+        val cached = availableRelease
+        if (cached != null) {
+            showUpdatePrompt(cached)
+            return
+        }
+        Toast.makeText(this, "Checking GitHub Releases...", Toast.LENGTH_SHORT).show()
+        updater.checkForUpdate(silent = false) { release, msg ->
+            if (release != null) {
+                availableRelease = release
+                showUpdatePrompt(release)
+            } else if (!msg.isNullOrBlank()) {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showUpdatePrompt(release: ReleaseInfo) {
+        val sub = release.notes.ifBlank { "New signed release ready (${release.apkName})" }
+        QuickActions.showGlassMenu(
+            context = this,
+            title = "Update Available: ${release.tagName}",
+            subtitle = sub,
+            items = listOf(
+                "Download & Install ${release.tagName}" to {
+                    updater.downloadAndInstall(release) { status ->
+                        Toast.makeText(this, status, Toast.LENGTH_LONG).show()
+                    }
+                },
+                "Later" to {}
+            )
+        )
     }
 
     private fun updateClock() {

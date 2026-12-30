@@ -1,6 +1,8 @@
 package com.afrozkhan.anstv
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppOrderLogicTest {
@@ -33,5 +35,14 @@ class AppOrderLogicTest {
         assertEquals(AuroraTheme.ROYAL_GOLD, AuroraTheme.fromId("royal_gold"))
         assertEquals(WallpaperMode.SHADER, WallpaperMode.fromId(null))
         assertEquals(WallpaperMode.VIDEO, WallpaperMode.fromId("video"))
+    }
+
+    @Test
+    fun comparesReleaseVersionsCorrectly() {
+        assertTrue(VersionCompare.isNewer("v2.0.1", "2.0.0"))
+        assertTrue(VersionCompare.isNewer("v2.1.0", "2.0.9"))
+        assertTrue(VersionCompare.isNewer("3.0.0", "2.9.9"))
+        assertFalse(VersionCompare.isNewer("v2.0.0", "2.0.0"))
+        assertFalse(VersionCompare.isNewer("v1.9.9", "2.0.0"))
     }
 }
