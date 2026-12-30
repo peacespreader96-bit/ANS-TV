@@ -221,6 +221,13 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && !isDrawerOpen) {
+            drawerGrid.removeAllViews()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         backdrop.onHostPause()
@@ -592,6 +599,7 @@ class MainActivity : Activity() {
         welcomeSub.text = "${prefs.brandTopLeft.uppercase(Locale.US)}  ·  ${prefs.brandCenterAurora.uppercase(Locale.US)}"
         backdrop.applyBranding(prefs.brandCenterAurora)
         backdrop.applyTheme(prefs.auroraTheme)
+        backdrop.setMotionEnabled(prefs.auroraMotionEnabled)
         backdrop.applyWallpaper(prefs.wallpaperMode, prefs.wallpaperSource)
         syncStatsPillLoop()
     }
@@ -860,6 +868,7 @@ class MainActivity : Activity() {
             .setDuration(180L)
             .withEndAction {
                 drawerOverlay.visibility = View.GONE
+                drawerGrid.removeAllViews()
                 focusBestTile()
                 resetIdleTimer()
             }
@@ -962,6 +971,7 @@ class MainActivity : Activity() {
 
     private fun openSettingsMenu() {
         val statsSummary = QuickActions.readSystemStats(this)
+        val motionLabel = if (prefs.auroraMotionEnabled) "DRIFT" else "STATIC"
         val soundLabel = if (prefs.soundEnabled) "ON" else "OFF"
         val pillLabel = if (prefs.showStatsPill) "ON" else "OFF"
         val ssLabel = when (prefs.screensaverTimeoutSec) {
@@ -982,6 +992,11 @@ class MainActivity : Activity() {
                 },
                 "Open Full App Drawer" to { openDrawer() },
                 "Aurora Theme (${prefs.auroraTheme.displayName})" to { openThemeMenu() },
+                "Aurora Motion: $motionLabel" to {
+                    prefs.auroraMotionEnabled = !prefs.auroraMotionEnabled
+                    backdrop.setMotionEnabled(prefs.auroraMotionEnabled)
+                    Toast.makeText(this, "Aurora Motion: ${if (prefs.auroraMotionEnabled) "Hardware Drift" else "Static (0% Idle GPU)"}", Toast.LENGTH_SHORT).show()
+                },
                 "Wallpaper / Video Loop (${prefs.wallpaperMode.id.uppercase(Locale.US)})" to { openWallpaperMenu() },
                 "Rename TV Brand & Glow (${prefs.brandTopLeft} / ${prefs.brandCenterAurora})" to {
                     ManageDialogs.showBrandSetupDialog(this, prefs, isFirstRun = false) {

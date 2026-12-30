@@ -207,7 +207,7 @@ class AppStore(
             val banner = customBanner ?: runCatching {
                 ri.activityInfo.loadBanner(pm) ?: pm.getApplicationBanner(pkg)
             }.getOrNull()
-            val icon = runCatching { ri.loadIcon(pm) }.getOrNull()
+            val icon = if (banner == null) runCatching { ri.loadIcon(pm) }.getOrNull() else null
             val accent = extractDominantColor(banner ?: icon, pkg)
 
             entries.add(

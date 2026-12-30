@@ -70,6 +70,10 @@ class PrefsStore(private val context: Context) {
         get() = prefs.getString(KEY_WALLPAPER_SOURCE, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_WALLPAPER_SOURCE, value).apply()
 
+    var auroraMotionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AURORA_MOTION, true)
+        set(value) = prefs.edit().putBoolean(KEY_AURORA_MOTION, value).apply()
+
     var soundEnabled: Boolean
         get() = prefs.getBoolean(KEY_SOUND_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_SOUND_ENABLED, value).apply()
@@ -145,6 +149,7 @@ class PrefsStore(private val context: Context) {
         private const val KEY_AURORA_THEME = "aurora_theme"
         private const val KEY_WALLPAPER_MODE = "wallpaper_mode"
         private const val KEY_WALLPAPER_SOURCE = "wallpaper_source"
+        private const val KEY_AURORA_MOTION = "aurora_motion_enabled"
         private const val KEY_SOUND_ENABLED = "sound_enabled"
         private const val KEY_SHOW_STATS = "show_stats_pill"
         private const val KEY_SCREENSAVER_SEC = "screensaver_timeout_sec"
