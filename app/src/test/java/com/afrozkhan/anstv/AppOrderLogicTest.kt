@@ -1,0 +1,29 @@
+package com.afrozkhan.anstv
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AppOrderLogicTest {
+
+    @Test
+    fun keepsSingleVisibleAppCleanly() {
+        val all = listOf("com.youtube", "com.vlc", "com.stremio")
+        val labels = mapOf("com.youtube" to "YouTube", "com.vlc" to "VLC", "com.stremio" to "Stremio")
+        val visible = AppOrderLogic.computeOrderedApps(
+            allPackageNames = all,
+            labelsByPkg = labels,
+            savedOrder = emptyList(),
+            hiddenSet = setOf("com.youtube", "com.vlc")
+        )
+        assertEquals(listOf("com.stremio"), visible)
+    }
+
+    @Test
+    fun preservesCustomOrderAndMovesTilesSafely() {
+        val order = listOf("com.a", "com.b", "com.c")
+        assertEquals(listOf("com.b", "com.a", "com.c"), AppOrderLogic.movePackage(order, "com.b", -1))
+        assertEquals(listOf("com.a", "com.c", "com.b"), AppOrderLogic.movePackage(order, "com.b", +1))
+        assertEquals(order, AppOrderLogic.movePackage(order, "com.a", -1))
+        assertEquals(order, AppOrderLogic.movePackage(order, "com.c", +1))
+    }
+}
